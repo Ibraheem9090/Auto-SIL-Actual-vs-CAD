@@ -1,5 +1,6 @@
 import base64
 from datetime import datetime
+import hashlib
 import io
 import openpyxl
 from openpyxl.drawing.image import Image as XLImage
@@ -24,6 +25,10 @@ if "note_text" not in st.session_state:
     st.session_state.note_text = ""
 if "save_error" not in st.session_state:
     st.session_state.save_error = ""
+if "last_cam_hash" not in st.session_state:
+    st.session_state.last_cam_hash = ""
+if "last_upload_hash" not in st.session_state:
+    st.session_state.last_upload_hash = ""
 
 
 def transcribe_wav_non_ai(wav_bytes: bytes) -> str:
@@ -66,6 +71,8 @@ def handle_save_entry():
     })
     st.session_state.note_text = ""
     st.session_state.draft_images = []
+    st.session_state.last_cam_hash = ""
+    st.session_state.last_upload_hash = ""
 
 
 def build_excel_bytes(entries: list) -> bytes:
@@ -112,25 +119,33 @@ col1, col2 = st.columns(2)
 with col1:
     st.subheader("1. Camera & Multiple Images")
     cam_photo = st.camera_input("Take a photo")
-    if cam_photo is not None and st.button("Add Camera Photo"):
-        add_image_bytes(cam_photo.getvalue())
-        st.rerun()
+    if cam_photo is not None:
+        raw_cam = cam_photo.getvalue()
+        cam_hash = hashlib.md5(raw_cam).hexdigest()
+        if cam_hash != st.session_state.last_cam_hash:
+            add_image_bytes(raw_cam)
+            st.session_state.last_cam_hash = cam_hash
 
     uploaded_files = st.file_uploader(
         "Or upload multiple images",
         type=["png", "jpg", "jpeg", "webp"],
         accept_multiple_files=True,
     )
-    if uploaded_files and st.button("Add Uploaded Images"):
-        for f in uploaded_files:
-            add_image_bytes(f.getvalue())
-        st.rerun()
+    if uploaded_files:
+        combined = b"".join(f.getvalue() for f in uploaded_files)
+        up_hash = hashlib.md5(combined).hexdigest()
+        if up_hash != st.session_state.last_upload_hash:
+            for f in uploaded_files:
+                add_image_bytes(f.getvalue())
+            st.session_state.last_upload_hash = up_hash
 
+    st.info(f"Draft images ready for this row: **{len(st.session_state.draft_images)}**")
     if st.session_state.draft_images:
-        st.caption(f"Draft images ready for this row: {len(st.session_state.draft_images)}")
         st.image(st.session_state.draft_images, width=110)
         if st.button("Clear Draft Images"):
             st.session_state.draft_images = []
+            st.session_state.last_cam_hash = ""
+            st.session_state.last_upload_hash = ""
             st.rerun()
 
 with col2:
