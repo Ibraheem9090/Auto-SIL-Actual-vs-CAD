@@ -10,8 +10,8 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 st.set_page_config(page_title="Camera, Voice & Multi-Image to Excel", layout="wide")
-st.title("📷 + 🎙️ Live Capture to Excel (Streamlit)")
-st.caption("By Ibraheem • Text and speech are optional—save with photos alone, text alone, or both.")
+st.title("📷 + 🎙️ Live Capture to Excel")
+st.caption("By Ibraheem - VI • Text and speech are optional—save with photos alone, text alone, or both.")
 
 if "draft_images" not in st.session_state:
     st.session_state.draft_images = []
@@ -25,6 +25,14 @@ if "last_cam_hash" not in st.session_state:
     st.session_state.last_cam_hash = ""
 if "last_upload_hash" not in st.session_state:
     st.session_state.last_upload_hash = ""
+
+# Pick up spoken text sent from the iframe via query param 'voice_note'
+incoming_voice = st.query_params.get("voice_note", "").strip()
+if incoming_voice:
+    existing = st.session_state.get("note_text", "").strip()
+    st.session_state.note_text = f"{existing} {incoming_voice}".strip() if existing else incoming_voice
+    # Clear query param so reruns don't duplicate the text
+    st.query_params.pop("voice_note", None)
 
 
 def add_image_bytes(img_bytes: bytes):
@@ -140,25 +148,22 @@ with col2:
         <div style="font-family: system-ui, sans-serif; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #f8fafc;">
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
             <button id="recBtn" type="button" style="padding:8px 14px; border:none; border-radius:6px; background:#2563eb; color:#fff; font-weight:600; cursor:pointer;">
-              🎙️ Start Dictation (Optional)
+              🎙️ Start Dictation
             </button>
-            <button id="copyBtn" type="button" style="padding:8px 12px; border:1px solid #94a3b8; border-radius:6px; background:#fff; color:#1e293b; font-weight:600; cursor:pointer;">
-              📋 Copy Text
+            <button id="sendBtn" type="button" style="padding:8px 12px; border:none; border-radius:6px; background:#0f766e; color:#fff; font-weight:600; cursor:pointer;">
+              ⚡ Send to Notes
             </button>
             <button id="clearSpeechBtn" type="button" style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#475569; cursor:pointer;">
               Clear
             </button>
             <span id="speechStatus" style="font-size:12px; color:#475569;">Idle</span>
           </div>
-          <textarea id="speechBox" rows="2" placeholder="Optional: spoken words appear here..." style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:14px; background:#fff;"></textarea>
-          <div style="font-size:11px; color:#64748b; margin-top:6px;">
-            Optional: Speak and copy into Notes below, or skip straight to saving photos.
-          </div>
+          <textarea id="speechBox" rows="2" placeholder="Speak here—then tap Send to Notes (or Stop)..." style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:14px; background:#fff;"></textarea>
         </div>
         <script>
           const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
           const recBtn = document.getElementById('recBtn');
-          const copyBtn = document.getElementById('copyBtn');
+          const sendBtn = document.getElementById('sendBtn');
           const clearBtn = document.getElementById('clearSpeechBtn');
           const statusEl = document.getElementById('speechStatus');
           const boxEl = document.getElementById('speechBox');
@@ -167,8 +172,20 @@ with col2:
           let listening = false;
           let finalizedText = '';
 
+          function pushToStreamlitNotes() {
+            const text = boxEl.value.trim();
+            if (!text) return;
+            try {
+              const parentUrl = new URL(window.parent.location.href);
+              parentUrl.searchParams.set('voice_note', text);
+              window.parent.location.assign(parentUrl.toString());
+            } catch (err) {
+              statusEl.textContent = 'Could not auto-send; select & copy text.';
+            }
+          }
+
           if (!SpeechRec) {
-            statusEl.textContent = 'Browser voice API unsupported here; text/photos still work.';
+            statusEl.textContent = 'Voice API unsupported here; type directly in Notes.';
             recBtn.disabled = true;
           } else {
             rec = new SpeechRec();
@@ -203,9 +220,12 @@ with col2:
 
             rec.onend = () => {
               listening = false;
-              recBtn.textContent = '🎙️ Start Dictation (Optional)';
+              recBtn.textContent = '🎙️ Start Dictation';
               recBtn.style.background = '#2563eb';
               statusEl.textContent = 'Stopped';
+              if (boxEl.value.trim()) {
+                pushToStreamlitNotes();
+              }
             };
 
             recBtn.onclick = () => {
@@ -214,15 +234,9 @@ with col2:
             };
           }
 
-          copyBtn.onclick = async () => {
-            try {
-              await navigator.clipboard.writeText(boxEl.value);
-              statusEl.textContent = 'Copied! Paste into Notes below if needed.';
-            } catch (_) {
-              boxEl.select();
-              document.execCommand('copy');
-              statusEl.textContent = 'Selected/copied—paste into Notes below if needed.';
-            }
+          sendBtn.onclick = () => {
+            if (listening && rec) rec.stop();
+            pushToStreamlitNotes();
           };
 
           clearBtn.onclick = () => {
@@ -232,7 +246,7 @@ with col2:
           };
         </script>
         """,
-        height=165,
+        height=145,
     )
 
     st.text_area(
@@ -307,6 +321,7 @@ if st.session_state.entries:
     st.caption("Tabular Summary")
     st.dataframe(df_summary, use_container_width=True, hide_index=True)
 
+    st.subheader("4. Export to Excel (.xlsx)")
     excel_data = build_excel_bytes(st.session_state.entries)
     st.download_button(
         label="📥 Download Excel (.xlsx)",
