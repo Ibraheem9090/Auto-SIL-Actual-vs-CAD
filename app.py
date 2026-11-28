@@ -10,7 +10,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 st.set_page_config(page_title="Camera, Voice & Multi-Image to Excel", layout="wide")
-st.title("📷 + 🎙️ Live Capture to Excel")
+st.title("📷 + 🎙️ Live Capture to Excel ")
 st.caption("By Ibraheem • Text and speech are optional—save with photos alone, text alone, or both.")
 
 if "draft_images" not in st.session_state:
@@ -143,14 +143,14 @@ with col2:
               🎙️ Start Dictation
             </button>
             <button id="copyBtn" type="button" style="padding:8px 12px; border:none; border-radius:6px; background:#0f766e; color:#fff; font-weight:600; cursor:pointer;">
-              📋 Copy to Paste in Notes
+              📋 Copy Text
             </button>
             <button id="clearSpeechBtn" type="button" style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#475569; cursor:pointer;">
               Clear
             </button>
             <span id="speechStatus" style="font-size:12px; color:#475569;">Idle</span>
           </div>
-          <textarea id="speechBox" rows="2" placeholder="Optional: speak here, tap Copy, and paste into Notes below..." style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:14px; background:#fff;"></textarea>
+          <textarea id="speechBox" rows="2" placeholder="Optional: speak here, tap Copy Text, then paste into Notes below..." style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:14px; background:#fff;"></textarea>
         </div>
         <script>
           const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -202,7 +202,7 @@ with col2:
               listening = false;
               recBtn.textContent = '🎙️ Start Dictation';
               recBtn.style.background = '#2563eb';
-              statusEl.textContent = 'Stopped — tap Copy to paste into Notes';
+              statusEl.textContent = 'Stopped — tap Copy Text, then paste into Notes';
             };
 
             recBtn.onclick = () => {
@@ -220,11 +220,11 @@ with col2:
             }
             try {
               await navigator.clipboard.writeText(text);
-              statusEl.textContent = 'Copied! Paste into Notes below.';
+              statusEl.textContent = 'Copied! Click Notes below & press Ctrl+V (or Paste).';
             } catch (_) {
               boxEl.select();
               document.execCommand('copy');
-              statusEl.textContent = 'Selected & copied—paste into Notes below.';
+              statusEl.textContent = 'Copied! Click Notes below & press Ctrl+V (or Paste).';
             }
           };
 
@@ -239,7 +239,7 @@ with col2:
     )
 
     st.text_area(
-        "Notes (optional — leave blank to save images only)",
+        "Notes (optional — paste copied speech with Ctrl+V / Paste, type, or leave blank)",
         key="note_text",
         height=120,
     )
