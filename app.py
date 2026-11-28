@@ -1,10 +1,10 @@
 import base64
-import io
 from datetime import datetime
+import io
 import openpyxl
 from openpyxl.drawing.image import Image as XLImage
-from PIL import Image as PILImage
 import pandas as pd
+from PIL import Image as PILImage
 import streamlit as st
 
 try:
@@ -22,6 +22,8 @@ if "entries" not in st.session_state:
     st.session_state.entries = []
 if "note_text" not in st.session_state:
     st.session_state.note_text = ""
+if "save_error" not in st.session_state:
+    st.session_state.save_error = ""
 
 
 def transcribe_wav_non_ai(wav_bytes: bytes) -> str:
@@ -47,6 +49,23 @@ def add_image_bytes(img_bytes: bytes):
 def bytes_to_data_uri(img_bytes: bytes) -> str:
     b64 = base64.b64encode(img_bytes).decode("ascii")
     return f"data:image/jpeg;base64,{b64}"
+
+
+def handle_save_entry():
+    clean_note = st.session_state.get("note_text", "").strip()
+    if not clean_note and not st.session_state.draft_images:
+        st.session_state.save_error = "Add text or at least one image first."
+        return
+
+    st.session_state.save_error = ""
+    st.session_state.entries.append({
+        "id": len(st.session_state.entries) + 1,
+        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "notes": clean_note,
+        "images": list(st.session_state.draft_images),
+    })
+    st.session_state.note_text = ""
+    st.session_state.draft_images = []
 
 
 def build_excel_bytes(entries: list) -> bytes:
@@ -128,20 +147,13 @@ with col2:
 
     st.text_area("Notes (editable)", key="note_text", height=130)
 
-    if st.button("➕ Save Entry to Live Sheet", type="primary"):
-        clean_note = st.session_state.note_text.strip()
-        if not clean_note and not st.session_state.draft_images:
-            st.error("Add text or at least one image first.")
-        else:
-            st.session_state.entries.append({
-                "id": len(st.session_state.entries) + 1,
-                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                "notes": clean_note,
-                "images": list(st.session_state.draft_images),
-            })
-            st.session_state.note_text = ""
-            st.session_state.draft_images = []
-            st.rerun()
+    st.button(
+        "➕ Save Entry to Live Sheet",
+        type="primary",
+        on_click=handle_save_entry,
+    )
+    if st.session_state.save_error:
+        st.error(st.session_state.save_error)
 
 st.divider()
 st.subheader(f"3. Live Sheet Window ({len(st.session_state.entries)} rows)")
@@ -149,7 +161,6 @@ st.subheader(f"3. Live Sheet Window ({len(st.session_state.entries)} rows)")
 if st.session_state.entries:
     max_imgs = max((len(e["images"]) for e in st.session_state.entries), default=1)
 
-    # Live rows table with embedded Base64 image thumbnails
     html_rows = []
     headers_html = "".join(
         f"<th>{h}</th>"
@@ -165,7 +176,13 @@ if st.session_state.entries:
                 )
             else:
                 img_cells.append("<td>—</td>")
-        notes_escaped = (e["notes"] or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
+        notes_escaped = (
+            (e["notes"] or "")
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\n", "<br>")
+        )
         html_rows.append(
             f"<tr><td>{e['id']}</td><td>{e['timestamp']}</td><td>{notes_escaped}</td>{''.join(img_cells)}</tr>"
         )
@@ -184,7 +201,6 @@ if st.session_state.entries:
         unsafe_allow_html=True,
     )
 
-    # Also show a clean DataFrame summary of text/counts
     df_summary = pd.DataFrame([
         {
             "ID": e["id"],
