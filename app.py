@@ -11,7 +11,7 @@ import streamlit.components.v1 as components
 
 st.set_page_config(page_title="Camera, Voice & Multi-Image to Excel", layout="wide")
 st.title("📷 + 🎙️ Live Capture to Excel")
-st.caption("By Ibraheem - VI • Text and speech are optional—save with photos alone, text alone, or both.")
+st.caption("By Ibraheem • Text and speech are optional—save with photos alone, text alone, or both.")
 
 if "draft_images" not in st.session_state:
     st.session_state.draft_images = []
@@ -25,14 +25,6 @@ if "last_cam_hash" not in st.session_state:
     st.session_state.last_cam_hash = ""
 if "last_upload_hash" not in st.session_state:
     st.session_state.last_upload_hash = ""
-
-# Pick up spoken text sent from the iframe via query param 'voice_note'
-incoming_voice = st.query_params.get("voice_note", "").strip()
-if incoming_voice:
-    existing = st.session_state.get("note_text", "").strip()
-    st.session_state.note_text = f"{existing} {incoming_voice}".strip() if existing else incoming_voice
-    # Clear query param so reruns don't duplicate the text
-    st.query_params.pop("voice_note", None)
 
 
 def add_image_bytes(img_bytes: bytes):
@@ -150,20 +142,20 @@ with col2:
             <button id="recBtn" type="button" style="padding:8px 14px; border:none; border-radius:6px; background:#2563eb; color:#fff; font-weight:600; cursor:pointer;">
               🎙️ Start Dictation
             </button>
-            <button id="sendBtn" type="button" style="padding:8px 12px; border:none; border-radius:6px; background:#0f766e; color:#fff; font-weight:600; cursor:pointer;">
-              ⚡ Send to Notes
+            <button id="copyBtn" type="button" style="padding:8px 12px; border:none; border-radius:6px; background:#0f766e; color:#fff; font-weight:600; cursor:pointer;">
+              📋 Copy to Paste in Notes
             </button>
             <button id="clearSpeechBtn" type="button" style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#475569; cursor:pointer;">
               Clear
             </button>
             <span id="speechStatus" style="font-size:12px; color:#475569;">Idle</span>
           </div>
-          <textarea id="speechBox" rows="2" placeholder="Speak here—then tap Send to Notes (or Stop)..." style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:14px; background:#fff;"></textarea>
+          <textarea id="speechBox" rows="2" placeholder="Optional: speak here, tap Copy, and paste into Notes below..." style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:14px; background:#fff;"></textarea>
         </div>
         <script>
           const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
           const recBtn = document.getElementById('recBtn');
-          const sendBtn = document.getElementById('sendBtn');
+          const copyBtn = document.getElementById('copyBtn');
           const clearBtn = document.getElementById('clearSpeechBtn');
           const statusEl = document.getElementById('speechStatus');
           const boxEl = document.getElementById('speechBox');
@@ -171,18 +163,6 @@ with col2:
           let rec = null;
           let listening = false;
           let finalizedText = '';
-
-          function pushToStreamlitNotes() {
-            const text = boxEl.value.trim();
-            if (!text) return;
-            try {
-              const parentUrl = new URL(window.parent.location.href);
-              parentUrl.searchParams.set('voice_note', text);
-              window.parent.location.assign(parentUrl.toString());
-            } catch (err) {
-              statusEl.textContent = 'Could not auto-send; select & copy text.';
-            }
-          }
 
           if (!SpeechRec) {
             statusEl.textContent = 'Voice API unsupported here; type directly in Notes.';
@@ -222,10 +202,7 @@ with col2:
               listening = false;
               recBtn.textContent = '🎙️ Start Dictation';
               recBtn.style.background = '#2563eb';
-              statusEl.textContent = 'Stopped';
-              if (boxEl.value.trim()) {
-                pushToStreamlitNotes();
-              }
+              statusEl.textContent = 'Stopped — tap Copy to paste into Notes';
             };
 
             recBtn.onclick = () => {
@@ -234,9 +211,21 @@ with col2:
             };
           }
 
-          sendBtn.onclick = () => {
+          copyBtn.onclick = async () => {
             if (listening && rec) rec.stop();
-            pushToStreamlitNotes();
+            const text = boxEl.value.trim();
+            if (!text) {
+              statusEl.textContent = 'Nothing to copy yet.';
+              return;
+            }
+            try {
+              await navigator.clipboard.writeText(text);
+              statusEl.textContent = 'Copied! Paste into Notes below.';
+            } catch (_) {
+              boxEl.select();
+              document.execCommand('copy');
+              statusEl.textContent = 'Selected & copied—paste into Notes below.';
+            }
           };
 
           clearBtn.onclick = () => {
