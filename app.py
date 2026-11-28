@@ -1,11 +1,12 @@
+import base64
 import io
 from datetime import datetime
 import openpyxl
 from openpyxl.drawing.image import Image as XLImage
 from PIL import Image as PILImage
+import pandas as pd
 import streamlit as st
 
-# Optional non-AI speech library: pip install SpeechRecognition pocketsphinx
 try:
     import speech_recognition as sr
     HAS_SR = True
@@ -13,7 +14,7 @@ except ImportError:
     HAS_SR = False
 
 st.set_page_config(page_title="Camera, Voice & Multi-Image to Excel", layout="wide")
-st.title("📷 + 🎙️ Capture to Excel (Streamlit)")
+st.title("📷 + 🎙️ Live Capture to Excel (Streamlit)")
 
 if "draft_images" not in st.session_state:
     st.session_state.draft_images = []
@@ -24,14 +25,12 @@ if "note_text" not in st.session_state:
 
 
 def transcribe_wav_non_ai(wav_bytes: bytes) -> str:
-    """Basic non-AI attempt using PocketSphinx if installed."""
     if not HAS_SR or not wav_bytes:
         return ""
     recognizer = sr.Recognizer()
     with sr.AudioFile(io.BytesIO(wav_bytes)) as source:
         audio_data = recognizer.record(source)
     try:
-        # Offline non-neural PocketSphinx engine (basic accuracy, English acoustic model)
         return recognizer.recognize_sphinx(audio_data)
     except Exception:
         return ""
@@ -45,66 +44,9 @@ def add_image_bytes(img_bytes: bytes):
     st.session_state.draft_images.append(buf.getvalue())
 
 
-col1, col2 = st.columns(2)
-
-with col1:
-    st.subheader("1. Camera & Multiple Images")
-    cam_photo = st.camera_input("Take a photo")
-    if cam_photo is not None and st.button("Add Camera Photo to Entry"):
-        add_image_bytes(cam_photo.getvalue())
-        st.success("Camera photo added.")
-
-    uploaded_files = st.file_uploader(
-        "Or upload multiple images",
-        type=["png", "jpg", "jpeg", "webp"],
-        accept_multiple_files=True,
-    )
-    if uploaded_files and st.button("Add Uploaded Images to Entry"):
-        for f in uploaded_files:
-            add_image_bytes(f.getvalue())
-        st.success(f"Added {len(uploaded_files)} image(s).")
-
-    if st.session_state.draft_images:
-        st.caption(f"Pending images for this entry: {len(st.session_state.draft_images)}")
-        st.image(st.session_state.draft_images, width=120)
-        if st.button("Clear Pending Images"):
-            st.session_state.draft_images = []
-            st.rerun()
-
-with col2:
-    st.subheader("2. Audio to Text & Notes")
-    audio_file = st.audio_input("Record voice note")
-    if audio_file is not None and st.button("Convert Audio to Text"):
-        transcript = transcribe_wav_non_ai(audio_file.getvalue())
-        if transcript:
-            st.session_state.note_text = (
-                f"{st.session_state.note_text} {transcript}".strip()
-            )
-            st.rerun()
-        else:
-            st.warning(
-                "Could not transcribe audio cleanly without AI. Type or edit notes below."
-            )
-
-    st.session_state.note_text = st.text_area(
-        "Notes (editable)",
-        value=st.session_state.note_text,
-        height=130,
-    )
-
-    if st.button("➕ Save Entry to Table", type="primary"):
-        if not st.session_state.note_text.strip() and not st.session_state.draft_images:
-            st.error("Add text or at least one image first.")
-        else:
-            st.session_state.entries.append({
-                "id": len(st.session_state.entries) + 1,
-                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                "notes": st.session_state.note_text.strip(),
-                "images": list(st.session_state.draft_images),
-            })
-            st.session_state.note_text = ""
-            st.session_state.draft_images = []
-            st.rerun()
+def bytes_to_data_uri(img_bytes: bytes) -> str:
+    b64 = base64.b64encode(img_bytes).decode("ascii")
+    return f"data:image/jpeg;base64,{b64}"
 
 
 def build_excel_bytes(entries: list) -> bytes:
@@ -146,20 +88,122 @@ def build_excel_bytes(entries: list) -> bytes:
     return out.getvalue()
 
 
-st.divider()
-st.subheader(f"3. Recorded Entries ({len(st.session_state.entries)})")
+col1, col2 = st.columns(2)
 
-for entry in st.session_state.entries:
-    st.markdown(f"**#{entry['id']}** — *{entry['timestamp']}*")
-    st.write(entry["notes"] or "_(No text notes)_")
-    if entry["images"]:
-        st.image(entry["images"], width=120)
+with col1:
+    st.subheader("1. Camera & Multiple Images")
+    cam_photo = st.camera_input("Take a photo")
+    if cam_photo is not None and st.button("Add Camera Photo"):
+        add_image_bytes(cam_photo.getvalue())
+        st.rerun()
+
+    uploaded_files = st.file_uploader(
+        "Or upload multiple images",
+        type=["png", "jpg", "jpeg", "webp"],
+        accept_multiple_files=True,
+    )
+    if uploaded_files and st.button("Add Uploaded Images"):
+        for f in uploaded_files:
+            add_image_bytes(f.getvalue())
+        st.rerun()
+
+    if st.session_state.draft_images:
+        st.caption(f"Draft images ready for this row: {len(st.session_state.draft_images)}")
+        st.image(st.session_state.draft_images, width=110)
+        if st.button("Clear Draft Images"):
+            st.session_state.draft_images = []
+            st.rerun()
+
+with col2:
+    st.subheader("2. Audio to Text & Notes")
+    audio_file = st.audio_input("Record voice note")
+    if audio_file is not None and st.button("Convert Audio to Text"):
+        transcript = transcribe_wav_non_ai(audio_file.getvalue())
+        if transcript:
+            current = st.session_state.note_text.strip()
+            st.session_state.note_text = f"{current} {transcript}".strip()
+            st.rerun()
+        else:
+            st.warning("Could not transcribe without AI. Type or edit notes below.")
+
+    st.text_area("Notes (editable)", key="note_text", height=130)
+
+    if st.button("➕ Save Entry to Live Sheet", type="primary"):
+        clean_note = st.session_state.note_text.strip()
+        if not clean_note and not st.session_state.draft_images:
+            st.error("Add text or at least one image first.")
+        else:
+            st.session_state.entries.append({
+                "id": len(st.session_state.entries) + 1,
+                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "notes": clean_note,
+                "images": list(st.session_state.draft_images),
+            })
+            st.session_state.note_text = ""
+            st.session_state.draft_images = []
+            st.rerun()
+
+st.divider()
+st.subheader(f"3. Live Sheet Window ({len(st.session_state.entries)} rows)")
 
 if st.session_state.entries:
+    max_imgs = max((len(e["images"]) for e in st.session_state.entries), default=1)
+
+    # Live rows table with embedded Base64 image thumbnails
+    html_rows = []
+    headers_html = "".join(
+        f"<th>{h}</th>"
+        for h in ["ID", "Timestamp", "Notes"] + [f"Image {i + 1}" for i in range(max_imgs)]
+    )
+    for e in st.session_state.entries:
+        img_cells = []
+        for idx in range(max_imgs):
+            if idx < len(e["images"]):
+                uri = bytes_to_data_uri(e["images"][idx])
+                img_cells.append(
+                    f'<td><img src="{uri}" style="width:120px;height:90px;object-fit:cover;border-radius:4px;" /></td>'
+                )
+            else:
+                img_cells.append("<td>—</td>")
+        notes_escaped = (e["notes"] or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
+        html_rows.append(
+            f"<tr><td>{e['id']}</td><td>{e['timestamp']}</td><td>{notes_escaped}</td>{''.join(img_cells)}</tr>"
+        )
+
+    st.markdown(
+        f"""
+        <div style="overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;font-size:14px;">
+            <thead>
+              <tr style="background:#f1f5f9;text-align:left;">{headers_html}</tr>
+            </thead>
+            <tbody>{''.join(html_rows)}</tbody>
+          </table>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Also show a clean DataFrame summary of text/counts
+    df_summary = pd.DataFrame([
+        {
+            "ID": e["id"],
+            "Timestamp": e["timestamp"],
+            "Notes": e["notes"],
+            "Images Count": len(e["images"]),
+        }
+        for e in st.session_state.entries
+    ])
+    st.caption("Tabular Summary")
+    st.dataframe(df_summary, use_container_width=True, hide_index=True)
+
     excel_data = build_excel_bytes(st.session_state.entries)
     st.download_button(
         label="📥 Download Excel (.xlsx)",
         data=excel_data,
-        file_name=f"streamlit_capture_{datetime.now().strftime('%Y%m%d')}.xlsx",
+        file_name=f"live_capture_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        type="primary",
     )
+else:
+    st.info("No entries yet. Capture a photo or add notes above to see them appear live here.")
