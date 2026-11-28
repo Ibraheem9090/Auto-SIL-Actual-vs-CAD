@@ -15,7 +15,7 @@ except ImportError:
     HAS_SR = False
 
 st.set_page_config(page_title="Camera, Voice & Multi-Image to Excel", layout="wide")
-st.title("📷 + 🎙️ Live Capture to Excel (Streamlit)")
+st.title("📷 + 🎙️ Live Capture to Excel (By Ibraheem)")
 
 if "draft_images" not in st.session_state:
     st.session_state.draft_images = []
