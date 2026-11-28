@@ -1,5 +1,6 @@
 streamlit
 openpyxl
 pillow
+pandas
 SpeechRecognition
 pocketsphinx
