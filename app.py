@@ -7,15 +7,11 @@ from openpyxl.drawing.image import Image as XLImage
 import pandas as pd
 from PIL import Image as PILImage
 import streamlit as st
-
-try:
-    import speech_recognition as sr
-    HAS_SR = True
-except ImportError:
-    HAS_SR = False
+import streamlit.components.v1 as components
 
 st.set_page_config(page_title="Camera, Voice & Multi-Image to Excel", layout="wide")
-st.title("📷 + 🎙️ Live Capture to Excel (By Ibraheem)")
+st.title("📷 + 🎙️ Live Capture to Excel (Streamlit)")
+st.caption("By Ibraheem • Text and speech are optional—save with photos alone, text alone, or both.")
 
 if "draft_images" not in st.session_state:
     st.session_state.draft_images = []
@@ -29,18 +25,6 @@ if "last_cam_hash" not in st.session_state:
     st.session_state.last_cam_hash = ""
 if "last_upload_hash" not in st.session_state:
     st.session_state.last_upload_hash = ""
-
-
-def transcribe_wav_non_ai(wav_bytes: bytes) -> str:
-    if not HAS_SR or not wav_bytes:
-        return ""
-    recognizer = sr.Recognizer()
-    with sr.AudioFile(io.BytesIO(wav_bytes)) as source:
-        audio_data = recognizer.record(source)
-    try:
-        return recognizer.recognize_sphinx(audio_data)
-    except Exception:
-        return ""
 
 
 def add_image_bytes(img_bytes: bytes):
@@ -59,7 +43,7 @@ def bytes_to_data_uri(img_bytes: bytes) -> str:
 def handle_save_entry():
     clean_note = st.session_state.get("note_text", "").strip()
     if not clean_note and not st.session_state.draft_images:
-        st.session_state.save_error = "Add text or at least one image first."
+        st.session_state.save_error = "Add at least one image or some optional text before saving."
         return
 
     st.session_state.save_error = ""
@@ -149,18 +133,113 @@ with col1:
             st.rerun()
 
 with col2:
-    st.subheader("2. Audio to Text & Notes")
-    audio_file = st.audio_input("Record voice note")
-    if audio_file is not None and st.button("Convert Audio to Text"):
-        transcript = transcribe_wav_non_ai(audio_file.getvalue())
-        if transcript:
-            current = st.session_state.note_text.strip()
-            st.session_state.note_text = f"{current} {transcript}".strip()
-            st.rerun()
-        else:
-            st.warning("Could not transcribe without AI. Type or edit notes below.")
+    st.subheader("2. Optional Voice-to-Text & Notes")
 
-    st.text_area("Notes (editable)", key="note_text", height=130)
+    components.html(
+        """
+        <div style="font-family: system-ui, sans-serif; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #f8fafc;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+            <button id="recBtn" type="button" style="padding:8px 14px; border:none; border-radius:6px; background:#2563eb; color:#fff; font-weight:600; cursor:pointer;">
+              🎙️ Start Dictation (Optional)
+            </button>
+            <button id="copyBtn" type="button" style="padding:8px 12px; border:1px solid #94a3b8; border-radius:6px; background:#fff; color:#1e293b; font-weight:600; cursor:pointer;">
+              📋 Copy Text
+            </button>
+            <button id="clearSpeechBtn" type="button" style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#475569; cursor:pointer;">
+              Clear
+            </button>
+            <span id="speechStatus" style="font-size:12px; color:#475569;">Idle</span>
+          </div>
+          <textarea id="speechBox" rows="2" placeholder="Optional: spoken words appear here..." style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font-size:14px; background:#fff;"></textarea>
+          <div style="font-size:11px; color:#64748b; margin-top:6px;">
+            Optional: Speak and copy into Notes below, or skip straight to saving photos.
+          </div>
+        </div>
+        <script>
+          const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+          const recBtn = document.getElementById('recBtn');
+          const copyBtn = document.getElementById('copyBtn');
+          const clearBtn = document.getElementById('clearSpeechBtn');
+          const statusEl = document.getElementById('speechStatus');
+          const boxEl = document.getElementById('speechBox');
+
+          let rec = null;
+          let listening = false;
+          let finalizedText = '';
+
+          if (!SpeechRec) {
+            statusEl.textContent = 'Browser voice API unsupported here; text/photos still work.';
+            recBtn.disabled = true;
+          } else {
+            rec = new SpeechRec();
+            rec.continuous = true;
+            rec.interimResults = true;
+            rec.lang = 'en-US';
+
+            rec.onstart = () => {
+              listening = true;
+              finalizedText = boxEl.value.trim() ? boxEl.value.trim() + ' ' : '';
+              recBtn.textContent = '🛑 Stop Dictation';
+              recBtn.style.background = '#dc2626';
+              statusEl.textContent = 'Listening...';
+            };
+
+            rec.onresult = (event) => {
+              let interim = '';
+              for (let i = event.resultIndex; i < event.results.length; i++) {
+                const t = event.results[i][0].transcript;
+                if (event.results[i].isFinal) {
+                  finalizedText += t + ' ';
+                } else {
+                  interim += t;
+                }
+              }
+              boxEl.value = (finalizedText + interim).trim();
+            };
+
+            rec.onerror = (e) => {
+              statusEl.textContent = 'Error: ' + e.error;
+            };
+
+            rec.onend = () => {
+              listening = false;
+              recBtn.textContent = '🎙️ Start Dictation (Optional)';
+              recBtn.style.background = '#2563eb';
+              statusEl.textContent = 'Stopped';
+            };
+
+            recBtn.onclick = () => {
+              if (listening) rec.stop();
+              else rec.start();
+            };
+          }
+
+          copyBtn.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(boxEl.value);
+              statusEl.textContent = 'Copied! Paste into Notes below if needed.';
+            } catch (_) {
+              boxEl.select();
+              document.execCommand('copy');
+              statusEl.textContent = 'Selected/copied—paste into Notes below if needed.';
+            }
+          };
+
+          clearBtn.onclick = () => {
+            finalizedText = '';
+            boxEl.value = '';
+            statusEl.textContent = 'Cleared';
+          };
+        </script>
+        """,
+        height=165,
+    )
+
+    st.text_area(
+        "Notes (optional — leave blank to save images only)",
+        key="note_text",
+        height=120,
+    )
 
     st.button(
         "➕ Save Entry to Live Sheet",
@@ -192,7 +271,7 @@ if st.session_state.entries:
             else:
                 img_cells.append("<td>—</td>")
         notes_escaped = (
-            (e["notes"] or "")
+            (e["notes"] or "—")
             .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
@@ -237,4 +316,4 @@ if st.session_state.entries:
         type="primary",
     )
 else:
-    st.info("No entries yet. Capture a photo or add notes above to see them appear live here.")
+    st.info("No entries yet. Capture photos (with or without optional text/speech) to see rows appear live here.")
